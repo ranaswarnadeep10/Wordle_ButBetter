@@ -1,0 +1,16 @@
+{
+  "name": "WORDLE \u2013 Unlimited & Daily Word Game",
+  "short_name": "WORDLE",
+  "description": "Guess the 5-letter word in 6 tries. Unlimited rounds and Daily Challenge.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121213",
+  "theme_color": "#6aaa64",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

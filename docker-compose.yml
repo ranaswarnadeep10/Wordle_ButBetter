@@ -1,0 +1,44 @@
+version: '3.9'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: wordle_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: wordle_user
+      POSTGRES_PASSWORD: wordle_password
+      POSTGRES_DB: wordle_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql
+
+  backend:
+    build: ./backend
+    container_name: wordle_backend
+    restart: always
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://wordle_user:wordle_password@db:5432/wordle_db
+      SECRET_KEY: change-this-production-secret-key-please
+      RESET_TIMEZONE: Asia/Kolkata
+      CORS_ORIGINS: http://localhost:5173
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    container_name: wordle_frontend
+    restart: always
+    depends_on:
+      - backend
+    environment:
+      VITE_API_URL: http://localhost:8000/api
+    ports:
+      - "5173:5173"
+
+volumes:
+  postgres_data:
