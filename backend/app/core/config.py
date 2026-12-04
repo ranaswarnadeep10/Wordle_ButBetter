@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 days
     RESET_TIMEZONE: str = "Asia/Kolkata"
-    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    CORS_ORIGINS: str = "http://localhost:5173","[https://wordle-but-better.vercel.app](https://wordle-but-better.vercel.app)"
 
     @property
     def cors_origins_list(self) -> List[str]:
