@@ -25,7 +25,7 @@ def seed_dictionary(db: Session) -> None:
     Loads 5-letter and 6-letter English words from backend/app/db/words.txt into the database.
     Any word not already in the database is inserted automatically on startup.
     """
-    words_file = os.path.join(os.path.dirname(__file__), "words.txt")
+    words_file = os.path.join(os.path.dirname(__file__), "words.txt", "words6.txt")
     existing_words = {w.word for w in db.query(Word.word).all()}
     new_records = []
 
