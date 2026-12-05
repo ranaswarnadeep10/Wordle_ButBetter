@@ -4,6 +4,8 @@ import { BarChart2, HelpCircle, Settings, User, Trophy, Flame, Infinity as Infin
 export default function Navbar({
   mode,
   onSwitchMode,
+  wordLength,
+  onSwitchWordLength,
   onOpenStats,
   onOpenHelp,
   onOpenSettings,
@@ -14,7 +16,7 @@ export default function Navbar({
 }) {
   return (
     <header className="w-full border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-6 py-2.5 flex items-center justify-between max-w-4xl mx-auto">
-      {/* Left Navigation: Help & Mode Switcher */}
+      {/* Left Navigation: Help, Mode Switcher & 5L/6L Toggle */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           onClick={onOpenHelp}
@@ -28,18 +30,18 @@ export default function Navbar({
         <div className="flex items-center bg-neutral-100 dark:bg-neutral-800/90 p-1 rounded-lg text-xs sm:text-sm font-semibold">
           <button
             onClick={() => onSwitchMode('unlimited')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
               mode === 'unlimited'
                 ? 'bg-white dark:bg-neutral-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
                 : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
             }`}
           >
             <InfinityIcon className="w-3.5 h-3.5" />
-            <span>Unlimited</span>
+            <span className="hidden xs:inline sm:inline">Unlimited</span>
           </button>
           <button
             onClick={() => onSwitchMode('daily')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-md transition ${
               mode === 'daily'
                 ? 'bg-white dark:bg-neutral-900 text-amber-600 dark:text-amber-400 shadow-sm'
                 : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
@@ -53,6 +55,24 @@ export default function Navbar({
               </span>
             )}
           </button>
+        </div>
+
+        {/* 5-Letter / 6-Letter Selector */}
+        <div className="flex items-center bg-neutral-100 dark:bg-neutral-800/90 p-1 rounded-lg text-xs font-extrabold">
+          {[5, 6].map((len) => (
+            <button
+              key={len}
+              onClick={() => onSwitchWordLength(len)}
+              title={`Play ${len}-Letter Wordle`}
+              className={`px-2 py-1 rounded-md transition ${
+                wordLength === len
+                  ? 'bg-white dark:bg-neutral-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                  : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+              }`}
+            >
+              {len}L
+            </button>
+          ))}
         </div>
       </div>
 

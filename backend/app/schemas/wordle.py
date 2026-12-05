@@ -35,7 +35,7 @@ class TokenResponse(BaseModel):
 
 
 class GuessSubmit(BaseModel):
-    guess: str = Field(..., min_length=5, max_length=5)
+    guess: str = Field(..., min_length=5, max_length=6)
 
 
 class GuessOut(BaseModel):
@@ -47,6 +47,7 @@ class GuessOut(BaseModel):
 class GameStateOut(BaseModel):
     id: int
     game_mode: str
+    word_length: int = 5
     difficulty: str
     status: str
     attempts_used: int
@@ -62,6 +63,7 @@ class DailyChallengeOut(BaseModel):
     challenge_id: int
     challenge_number: int
     challenge_date: date
+    word_length: int = 5
     seconds_until_next: int
     game: GameStateOut
 

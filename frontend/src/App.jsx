@@ -16,6 +16,7 @@ import { playTone, buildShareText, formatCountdown } from './utils/helpers';
 
 export default function App() {
   const [mode, setMode] = useState(() => localStorage.getItem('wordle_mode') || 'unlimited');
+  const [wordLength, setWordLength] = useState(() => Number(localStorage.getItem('wordle_length')) || 5);
   const [game, setGame] = useState(null);
   const [dailyMeta, setDailyMeta] = useState({ challengeNumber: 1, secondsUntilNext: 0 });
   const [currentGuess, setCurrentGuess] = useState('');
@@ -87,11 +88,13 @@ export default function App() {
   }, []);
 
   const loadGameForMode = useCallback(
-    async (targetMode, forceNew = false) => {
+    async (targetMode, forceNew = false, targetLength = wordLength) => {
       try {
         setCurrentGuess('');
         if (targetMode === 'daily') {
-          const res = await api.get('/daily/today');
+          const res = await api.get('/daily/today', {
+            params: { word_length: targetLength },
+          });
           setDailyMeta({
             challengeNumber: res.data.challenge_number,
             secondsUntilNext: res.data.seconds_until_next,
@@ -99,7 +102,7 @@ export default function App() {
           setGame(res.data.game);
         } else {
           const res = await api.get('/game/new', {
-            params: { force_new: forceNew, difficulty },
+            params: { force_new: forceNew, difficulty, word_length: targetLength },
           });
           setGame(res.data);
         }
@@ -107,18 +110,24 @@ export default function App() {
         showToast('Unable to reach server. Check backend connection.');
       }
     },
-    [difficulty, showToast]
+    [difficulty, wordLength, showToast]
   );
 
   useEffect(() => {
-    loadGameForMode(mode, false);
+    loadGameForMode(mode, false, wordLength);
     refreshStatsAndHistory();
-  }, [mode, loadGameForMode, refreshStatsAndHistory]);
+  }, [mode, wordLength, loadGameForMode, refreshStatsAndHistory]);
 
   const handleSwitchMode = (newMode) => {
     if (newMode === mode) return;
     setMode(newMode);
     localStorage.setItem('wordle_mode', newMode);
+  };
+
+  const handleSwitchWordLength = (newLength) => {
+    if (newLength === wordLength) return;
+    setWordLength(newLength);
+    localStorage.setItem('wordle_length', String(newLength));
   };
 
   // Compute persistent keyboard colors (Green > Yellow > Gray)
@@ -142,10 +151,11 @@ export default function App() {
   const submitCurrentGuess = useCallback(async () => {
     if (!game || game.status !== 'in_progress' || submitting) return;
 
-    if (currentGuess.length < 5) {
+    const activeLen = game.word_length || wordLength;
+    if (currentGuess.length < activeLen) {
       setShakeRow(true);
       playTone('error', soundEnabled);
-      showToast('Not enough letters');
+      showToast(`Enter ${activeLen} letters`);
       setTimeout(() => setShakeRow(false), 380);
       return;
     }
@@ -157,7 +167,11 @@ export default function App() {
           ? `/daily/${dailyMeta.challengeNumber}/guess`
           : `/game/${game.id}/guess`;
 
-      const res = await api.post(endpoint, { guess: currentGuess });
+      const res = await api.post(
+        endpoint,
+        { guess: currentGuess },
+        game.game_mode === 'daily' ? { params: { word_length: activeLen } } : undefined
+      );
       const updated = res.data;
       const newRowIdx = updated.guesses.length - 1;
 
@@ -166,18 +180,18 @@ export default function App() {
       setCurrentGuess('');
       setTimeout(() => setRevealingRow(null), 550);
 
-    if (updated.status === 'won') {
-     playTone('win', soundEnabled);
-     const praises = ['Genius!', 'Magnificent!', 'Impressive!', 'Splendid!', 'Great!', 'Phew!'];
-     showToast(praises[updated.attempts_used - 1] || 'You won!', 3500);
-     await refreshStatsAndHistory();
-     setTimeout(() => setActiveModal('result'), 650);
-    } else if (updated.status === 'lost') {
-     playTone('error', soundEnabled);
-     showToast(`Answer: ${updated.target_word}`, 5000);
-     await refreshStatsAndHistory();
-     setTimeout(() => setActiveModal('result'), 650);
-    }
+      if (updated.status === 'won') {
+        playTone('win', soundEnabled);
+        const praises = ['Genius!', 'Magnificent!', 'Impressive!', 'Splendid!', 'Great!', 'Phew!'];
+        showToast(praises[updated.attempts_used - 1] || 'You won!', 3500);
+        await refreshStatsAndHistory();
+        setTimeout(() => setActiveModal('result'), 650);
+      } else if (updated.status === 'lost') {
+        playTone('error', soundEnabled);
+        showToast(`Answer: ${updated.target_word}`, 5000);
+        await refreshStatsAndHistory();
+        setTimeout(() => setActiveModal('result'), 650);
+      }
     } catch (err) {
       setShakeRow(true);
       playTone('error', soundEnabled);
@@ -186,12 +200,13 @@ export default function App() {
     } finally {
       setSubmitting(false);
     }
-  }, [game, submitting, currentGuess, soundEnabled, showToast, dailyMeta.challengeNumber, refreshStatsAndHistory]);
+  }, [game, submitting, currentGuess, wordLength, soundEnabled, showToast, dailyMeta.challengeNumber, refreshStatsAndHistory]);
 
   const handleKeyInput = useCallback(
     (key) => {
       if (!game || game.status !== 'in_progress' || activeModal) return;
 
+      const activeLen = game.word_length || wordLength;
       if (key === 'ENTER') {
         submitCurrentGuess();
         return;
@@ -201,12 +216,12 @@ export default function App() {
         playTone('key', soundEnabled);
         return;
       }
-      if (/^[A-Z]$/.test(key) && currentGuess.length < 5) {
+      if (/^[A-Z]$/.test(key) && currentGuess.length < activeLen) {
         setCurrentGuess((prev) => prev + key);
         playTone('key', soundEnabled);
       }
     },
-    [game, activeModal, submitCurrentGuess, currentGuess.length, soundEnabled]
+    [game, activeModal, wordLength, submitCurrentGuess, currentGuess.length, soundEnabled]
   );
 
   // Physical Keyboard Listener
@@ -232,7 +247,7 @@ export default function App() {
     localStorage.setItem('wordle_token', res.data.access_token);
     localStorage.setItem('wordle_user', JSON.stringify(res.data.user));
     setUser(res.data.user);
-    await loadGameForMode(mode, false);
+    await loadGameForMode(mode, false, wordLength);
     await refreshStatsAndHistory();
   };
 
@@ -241,11 +256,11 @@ export default function App() {
     localStorage.setItem('wordle_token', res.data.access_token);
     localStorage.setItem('wordle_user', JSON.stringify(res.data.user));
     setUser(res.data.user);
-    await loadGameForMode(mode, false);
+    await loadGameForMode(mode, false, wordLength);
     await refreshStatsAndHistory();
   };
 
-const handleLogout = () => {
+  const handleLogout = () => {
     localStorage.removeItem('wordle_token');
     localStorage.removeItem('wordle_user');
     localStorage.removeItem('wordle_guest_id');
@@ -253,7 +268,7 @@ const handleLogout = () => {
     setGame(null);
     setStats(null);
     setHistory([]);
-    loadGameForMode(mode, false);
+    loadGameForMode(mode, false, wordLength);
     refreshStatsAndHistory();
   };
 
@@ -287,6 +302,8 @@ const handleLogout = () => {
       <Navbar
         mode={mode}
         onSwitchMode={handleSwitchMode}
+        wordLength={wordLength}
+        onSwitchWordLength={handleSwitchWordLength}
         onOpenStats={() => {
           refreshStatsAndHistory();
           setActiveModal('stats');
@@ -310,24 +327,25 @@ const handleLogout = () => {
             <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 flex items-center gap-2">
               {mode === 'daily' ? (
                 <span>
-                  Daily Challenge #{String(dailyMeta.challengeNumber).padStart(3, '0')} · Next in{' '}
+                  {wordLength}-Letter Daily #{String(dailyMeta.challengeNumber).padStart(3, '0')} · Next in{' '}
                   <strong className="font-mono">{formatCountdown(dailyMeta.secondsUntilNext)}</strong>
                 </span>
               ) : (
                 <span>
-                  Unlimited Mode · Difficulty: <strong className="uppercase">{difficulty}</strong>
+                  {wordLength}-Letter Unlimited · Difficulty: <strong className="uppercase">{difficulty}</strong>
                 </span>
               )}
             </div>
           )}
         </div>
 
-        {/* 5x6 Game Board */}
+        {/* Dynamic 5x6 or 6x6 Game Board */}
         <Board
           guesses={game?.guesses || []}
           currentGuess={currentGuess}
           shakeRow={shakeRow}
           revealingRow={revealingRow}
+          wordLength={game?.word_length || wordLength}
         />
 
         {/* Post-Round Action Bar */}
@@ -335,7 +353,7 @@ const handleLogout = () => {
           <div className="flex items-center gap-3 my-1.5">
             {mode === 'unlimited' && (
               <button
-                onClick={() => loadGameForMode('unlimited', true)}
+                onClick={() => loadGameForMode('unlimited', true, wordLength)}
                 className="flex items-center gap-1.5 bg-[#6aaa64] hover:bg-[#599653] text-white font-bold px-4 py-2 rounded-lg text-sm shadow transition"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -368,7 +386,7 @@ const handleLogout = () => {
         <span>·</span>
         <span>Terms</span>
         <span>·</span>
-        <span>v1.0.0</span>
+        <span>v1.1.0</span>
       </footer>
 
       {/* Modals */}
@@ -408,16 +426,15 @@ const handleLogout = () => {
         <LeaderboardModal onClose={() => setActiveModal(null)} entries={leaderboard} />
       )}
       {activeModal === 'result' && (
-     <RoundResultModal
-       onClose={() => setActiveModal(null)}
-       game={game}
-       dailyChallengeNumber={dailyMeta.challengeNumber}
-       dailyStreak={stats?.daily?.current_streak || 0}
-       secondsUntilNext={dailyMeta.secondsUntilNext}
-       onNewGame={() => loadGameForMode('unlimited', true)}
-     />
-   )}
+        <RoundResultModal
+          onClose={() => setActiveModal(null)}
+          game={game}
+          dailyChallengeNumber={dailyMeta.challengeNumber}
+          dailyStreak={stats?.daily?.current_streak || 0}
+          secondsUntilNext={dailyMeta.secondsUntilNext}
+          onNewGame={() => loadGameForMode('unlimited', true, wordLength)}
+        />
+      )}
     </div>
   );
 }
-

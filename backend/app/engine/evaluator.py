@@ -3,28 +3,27 @@ from typing import List, Dict
 
 def evaluate_guess(guess: str, target: str) -> List[str]:
     """
-    Two-pass Wordle evaluation algorithm handling duplicate letters accurately.
-    Returns list of 5 statuses: 'correct' (green), 'present' (yellow), 'absent' (gray).
+    Two-pass Wordle evaluation algorithm handling duplicate letters accurately
+    for both 5-letter and 6-letter words.
     """
     guess = guess.upper().strip()
     target = target.upper().strip()
 
-    if len(guess) != 5 or len(target) != 5:
-        raise ValueError("Both guess and target must be 5 letters long.")
+    if len(guess) != len(target) or len(target) not in (5, 6):
+        raise ValueError("Both guess and target must be 5 or 6 letters long.")
 
-    result = ["absent"] * 5
+    n = len(target)
+    result = ["absent"] * n
     remaining_target_counts: Dict[str, int] = {}
 
-    # First pass: mark exact matches ('correct') and tally unused target letters
-    for i in range(5):
+    for i in range(n):
         if guess[i] == target[i]:
             result[i] = "correct"
         else:
             ch = target[i]
             remaining_target_counts[ch] = remaining_target_counts.get(ch, 0) + 1
 
-    # Second pass: mark misplaced matches ('present') only if unused target letter count > 0
-    for i in range(5):
+    for i in range(n):
         if result[i] == "correct":
             continue
         ch = guess[i]
@@ -36,10 +35,6 @@ def evaluate_guess(guess: str, target: str) -> List[str]:
 
 
 def validate_hard_mode(guess: str, previous_guesses: List[dict]) -> tuple[bool, str]:
-    """
-    In Hard Mode, any revealed hints ('correct' at index i, or 'present' letters)
-    must be used in subsequent guesses.
-    """
     guess = guess.upper()
     for prev in previous_guesses:
         prev_word = prev["guess_word"].upper()

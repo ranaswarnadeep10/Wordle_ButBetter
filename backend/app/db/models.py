@@ -24,7 +24,8 @@ class Word(Base):
     __tablename__ = "words"
 
     id = Column(Integer, primary_key=True, index=True)
-    word = Column(String(5), unique=True, nullable=False, index=True)
+    word = Column(String(10), unique=True, nullable=False, index=True)
+    word_length = Column(Integer, default=5, nullable=False, index=True)
     is_answer = Column(Boolean, default=True, nullable=False)
 
 
@@ -32,8 +33,11 @@ class DailyChallenge(Base):
     __tablename__ = "daily_challenges"
 
     id = Column(Integer, primary_key=True, index=True)
-    challenge_date = Column(Date, unique=True, nullable=False, index=True)
+    challenge_date = Column(Date, nullable=False, index=True)
+    word_length = Column(Integer, default=5, nullable=False, index=True)
     word_id = Column(Integer, ForeignKey("words.id"), nullable=False)
+
+    __table_args__ = (UniqueConstraint("challenge_date", "word_length", name="uq_daily_date_length"),)
 
     word = relationship("Word")
 
@@ -45,6 +49,7 @@ class Game(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     guest_id = Column(String(64), nullable=True, index=True)
     game_mode = Column(String(20), nullable=False)  # 'unlimited' or 'daily'
+    word_length = Column(Integer, default=5, nullable=False)
     difficulty = Column(String(20), default="normal", nullable=False)
     target_word_id = Column(Integer, ForeignKey("words.id"), nullable=False)
     daily_challenge_id = Column(Integer, ForeignKey("daily_challenges.id"), nullable=True)
@@ -64,8 +69,8 @@ class Guess(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     game_id = Column(Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, index=True)
-    guess_word = Column(String(5), nullable=False)
-    feedback = Column(JSON, nullable=False)  # e.g. ["correct", "present", "absent", "absent", "correct"]
+    guess_word = Column(String(10), nullable=False)
+    feedback = Column(JSON, nullable=False)
     attempt_number = Column(Integer, nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 

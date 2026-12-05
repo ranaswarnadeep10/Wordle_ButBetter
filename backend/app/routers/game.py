@@ -15,11 +15,11 @@ router = APIRouter(tags=["Gameplay"])
 
 
 def serialize_game(game: Game) -> GameStateOut:
-    # Security: NEVER expose target_word until the game is won or lost
     revealed_word = game.target_word.word if game.status in ("won", "lost") else None
     return GameStateOut(
         id=game.id,
         game_mode=game.game_mode,
+        word_length=game.word_length,
         difficulty=game.difficulty,
         status=game.status,
         attempts_used=game.attempts_used,
@@ -46,16 +46,15 @@ def _apply_guess_to_game(db: Session, game: Game, raw_guess: str, user, guest_id
     if game.attempts_used >= 6:
         raise HTTPException(status_code=400, detail="Maximum 6 attempts reached.")
 
+    expected_len = game.word_length or 5
     guess_word = raw_guess.strip().upper()
-    if len(guess_word) != 5 or not guess_word.isalpha():
-        raise HTTPException(status_code=400, detail="Guess must be exactly 5 letters.")
+    if len(guess_word) != expected_len or not guess_word.isalpha():
+        raise HTTPException(status_code=400, detail=f"Guess must be exactly {expected_len} letters.")
 
-    # Validate word against approved dictionary
-    valid_word = db.query(Word).filter(Word.word == guess_word).first()
+    valid_word = db.query(Word).filter(Word.word == guess_word, Word.word_length == expected_len).first()
     if not valid_word:
         raise HTTPException(status_code=422, detail="Not in word list.")
 
-    # Enforce Hard Mode constraints if enabled
     if game.difficulty == "hard" and game.guesses:
         prev = [{"guess_word": g.guess_word, "feedback": g.feedback} for g in game.guesses]
         ok, msg = validate_hard_mode(guess_word, prev)
@@ -104,7 +103,6 @@ def _apply_guess_to_game(db: Session, game: Game, raw_guess: str, user, guest_id
             stats.win_percentage = round((stats.total_wins / stats.total_games) * 100, 2)
 
         elif game.game_mode == "daily":
-            # Ensure player cannot record duplicate daily results
             existing_rec_q = db.query(DailyRecord).filter(DailyRecord.challenge_id == game.daily_challenge_id)
             if user:
                 existing_rec = existing_rec_q.filter(DailyRecord.user_id == user.id).first()
@@ -156,35 +154,50 @@ def _apply_guess_to_game(db: Session, game: Game, raw_guess: str, user, guest_id
 def start_or_resume_unlimited_game(
     force_new: bool = Query(default=False),
     difficulty: str = Query(default="normal"),
+    word_length: int = Query(default=5, ge=5, le=6),
     identity=Depends(get_player_identity),
     db: Session = Depends(get_db),
 ):
     user, guest_id = identity
 
-    # Resume active game on refresh unless user explicitly clicked "New Game"
     if not force_new:
-        q = db.query(Game).filter(Game.game_mode == "unlimited", Game.status == "in_progress")
-        active_game = q.filter(Game.user_id == user.id).order_by(Game.id.desc()).first() if user else q.filter(Game.guest_id == guest_id).order_by(Game.id.desc()).first()
+        q = db.query(Game).filter(
+            Game.game_mode == "unlimited",
+            Game.word_length == word_length,
+            Game.status == "in_progress",
+        )
+        active_game = (
+            q.filter(Game.user_id == user.id).order_by(Game.id.desc()).first()
+            if user
+            else q.filter(Game.guest_id == guest_id).order_by(Game.id.desc()).first()
+        )
         if active_game:
             return serialize_game(active_game)
 
-    # Avoid immediate repeat of last played word
-    last_q = db.query(Game).filter(Game.game_mode == "unlimited")
-    last_game = last_q.filter(Game.user_id == user.id).order_by(Game.id.desc()).first() if user else last_q.filter(Game.guest_id == guest_id).order_by(Game.id.desc()).first()
+    last_q = db.query(Game).filter(Game.game_mode == "unlimited", Game.word_length == word_length)
+    last_game = (
+        last_q.filter(Game.user_id == user.id).order_by(Game.id.desc()).first()
+        if user
+        else last_q.filter(Game.guest_id == guest_id).order_by(Game.id.desc()).first()
+    )
 
-    word_q = db.query(Word).filter(Word.is_answer.is_(True))
+    word_q = db.query(Word).filter(Word.is_answer.is_(True), Word.word_length == word_length)
     if last_game:
         word_q = word_q.filter(Word.id != last_game.target_word_id)
 
-    chosen_word = word_q.order_by(func.random()).first() or db.query(Word).first()
+    chosen_word = (
+        word_q.order_by(func.random()).first()
+        or db.query(Word).filter(Word.word_length == word_length).first()
+    )
     if not chosen_word:
-        raise HTTPException(status_code=500, detail="Dictionary is empty.")
+        raise HTTPException(status_code=500, detail=f"No {word_length}-letter words in dictionary.")
 
     diff = difficulty.lower() if difficulty.lower() in ("easy", "normal", "hard") else "normal"
     new_game = Game(
         user_id=user.id if user else None,
         guest_id=None if user else guest_id,
         game_mode="unlimited",
+        word_length=word_length,
         difficulty=diff,
         target_word_id=chosen_word.id,
         status="in_progress",
@@ -231,19 +244,27 @@ def submit_unlimited_guess(
     return _apply_guess_to_game(db, game, payload.guess, user, guest_id)
 
 
-def _get_or_create_today_challenge(db: Session) -> DailyChallenge:
+def _get_or_create_today_challenge(db: Session, word_length: int = 5) -> DailyChallenge:
     today = get_current_ist_date()
-    challenge = db.query(DailyChallenge).filter(DailyChallenge.challenge_date == today).first()
+    challenge = (
+        db.query(DailyChallenge)
+        .filter(DailyChallenge.challenge_date == today, DailyChallenge.word_length == word_length)
+        .first()
+    )
     if challenge:
         return challenge
 
-    # Deterministic selection based on date ordinal so all players get the exact same word
-    all_words = db.query(Word).filter(Word.is_answer.is_(True)).order_by(Word.id).all()
+    all_words = (
+        db.query(Word)
+        .filter(Word.is_answer.is_(True), Word.word_length == word_length)
+        .order_by(Word.id)
+        .all()
+    )
     if not all_words:
-        raise HTTPException(status_code=500, detail="Dictionary empty.")
-    selected = all_words[today.toordinal() % len(all_words)]
+        raise HTTPException(status_code=500, detail=f"No {word_length}-letter words in dictionary.")
+    selected = all_words[(today.toordinal() + word_length) % len(all_words)]
 
-    challenge = DailyChallenge(challenge_date=today, word_id=selected.id)
+    challenge = DailyChallenge(challenge_date=today, word_length=word_length, word_id=selected.id)
     db.add(challenge)
     db.commit()
     db.refresh(challenge)
@@ -252,13 +273,18 @@ def _get_or_create_today_challenge(db: Session) -> DailyChallenge:
 
 @router.get("/daily/today", response_model=DailyChallengeOut)
 def get_today_daily_challenge(
+    word_length: int = Query(default=5, ge=5, le=6),
     identity=Depends(get_player_identity),
     db: Session = Depends(get_db),
 ):
     user, guest_id = identity
-    challenge = _get_or_create_today_challenge(db)
+    challenge = _get_or_create_today_challenge(db, word_length=word_length)
 
-    q = db.query(Game).filter(Game.game_mode == "daily", Game.daily_challenge_id == challenge.id)
+    q = db.query(Game).filter(
+        Game.game_mode == "daily",
+        Game.word_length == word_length,
+        Game.daily_challenge_id == challenge.id,
+    )
     game = q.filter(Game.user_id == user.id).first() if user else q.filter(Game.guest_id == guest_id).first()
 
     if not game:
@@ -266,6 +292,7 @@ def get_today_daily_challenge(
             user_id=user.id if user else None,
             guest_id=None if user else guest_id,
             game_mode="daily",
+            word_length=word_length,
             difficulty="normal",
             target_word_id=challenge.word_id,
             daily_challenge_id=challenge.id,
@@ -279,6 +306,7 @@ def get_today_daily_challenge(
         challenge_id=challenge.id,
         challenge_number=challenge.id,
         challenge_date=challenge.challenge_date,
+        word_length=word_length,
         seconds_until_next=get_seconds_until_next_midnight(),
         game=serialize_game(game),
     )
@@ -288,15 +316,20 @@ def get_today_daily_challenge(
 def submit_daily_guess(
     challenge_id: int,
     payload: GuessSubmit,
+    word_length: int = Query(default=5, ge=5, le=6),
     identity=Depends(get_player_identity),
     db: Session = Depends(get_db),
 ):
     user, guest_id = identity
-    today_challenge = _get_or_create_today_challenge(db)
+    today_challenge = _get_or_create_today_challenge(db, word_length=word_length)
     if today_challenge.id != challenge_id:
         raise HTTPException(status_code=400, detail="Daily challenge has expired or is invalid.")
 
-    q = db.query(Game).filter(Game.game_mode == "daily", Game.daily_challenge_id == challenge_id)
+    q = db.query(Game).filter(
+        Game.game_mode == "daily",
+        Game.word_length == word_length,
+        Game.daily_challenge_id == challenge_id,
+    )
     game = q.filter(Game.user_id == user.id).first() if user else q.filter(Game.guest_id == guest_id).first()
     if not game:
         raise HTTPException(status_code=404, detail="Daily game session not initialized.")
