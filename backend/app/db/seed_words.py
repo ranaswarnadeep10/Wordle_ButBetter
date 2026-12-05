@@ -3,10 +3,8 @@ from sqlalchemy.orm import Session
 from app.db.models import Word
 
 FALLBACK_WORDS = [
-    # 5-letter fallback words
     "ADIEU", "APPLE", "BRICK", "CRANE", "FLAME", "FLOCK",
     "JUMPS", "PLANT", "PLUCK", "ROBOT", "STARE", "STOCK", "STUCK",
-    # 6-letter starter words (ensures 6-letter mode works immediately)
     "ACTION", "ANIMAL", "BANANA", "BOTTLE", "BRIDGE", "BRIGHT",
     "CASTLE", "CHANGE", "CIRCLE", "CLOUDY", "COFFEE", "CREATE",
     "DANCER", "DESIGN", "DRAGON", "ENERGY", "FLIGHT", "FLOWER",
@@ -22,19 +20,25 @@ FALLBACK_WORDS = [
 
 def seed_dictionary(db: Session) -> None:
     """
-    Loads 5-letter and 6-letter English words from backend/app/db/words.txt into the database.
-    Any word not already in the database is inserted automatically on startup.
+    Loads 5-letter and 6-letter English words from words.txt and words6.txt
+    inside backend/app/db/ into the database on startup.
     """
-    words_file = os.path.join(os.path.dirname(__file__), "words.txt", "words6.txt")
+    base_dir = os.path.dirname(__file__)
+    word_files = [
+        os.path.join(base_dir, "words.txt"),
+        os.path.join(base_dir, "words6.txt"),
+    ]
+
     existing_words = {w.word for w in db.query(Word.word).all()}
     new_records = []
 
     raw_words = list(FALLBACK_WORDS)
-    if os.path.exists(words_file):
-        with open(words_file, "r", encoding="utf-8") as f:
-            for line in f:
-                for token in line.replace(",", " ").split():
-                    raw_words.append(token.strip().upper())
+    for filepath in word_files:
+        if os.path.exists(filepath):
+            with open(filepath, "r", encoding="utf-8") as f:
+                for line in f:
+                    for token in line.replace(",", " ").split():
+                        raw_words.append(token.strip().upper())
 
     for w in raw_words:
         if len(w) in (5, 6) and w.isalpha() and w not in existing_words:
